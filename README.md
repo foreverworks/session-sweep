@@ -12,7 +12,7 @@ session-sweep reads the lists you already have and applies a short, fixed set of
 - It never deletes anything. The only action it can recommend is archiving, and archiving is reversible: `unarchive_session` brings a session back.
 - It archives only sessions its plan lists, never more than `maxArchivePerRun` per run, and never one that a protection rule holds.
 - It runs as a dry run by default. In a dry run the archive list is empty, so there is nothing to act on by accident.
-- The same input always gives the same plan. The CLI has no clock, network or randomness of its own: pass `--now` to replay a run.
+- The same input always gives the same plan. The CLI has no network or randomness of its own. Pass `--now` to pin the clock and replay a run; without it the CLI uses the current time.
 
 ## How it fits
 
@@ -29,6 +29,8 @@ A headless `claude -p` run does not have those session tools, so it cannot fetch
 
 You can also run it by hand: save the output of the session tools to files, run `plan`, and read the report.
 
+The lists must be complete: save every page of `list_sessions` and of `list_triggers`. A session or trigger that is missing from the files cannot protect anything, so a parent whose open child is missing, or a session whose scheduled task is missing, can be archived by mistake.
+
 ## Install
 
 You need Node 26 or later. There is no build step: Node runs the TypeScript directly.
@@ -44,32 +46,34 @@ Installing it globally with `npm install -g` does not work yet. Node does not st
 
 ## Quick start
 
-Save a few pages of `list_sessions` and `list_triggers` output to files, then:
+Save every page of `list_sessions` output as `pages/sessions-1.json`, `pages/sessions-2.json` and so on, and every page of `list_triggers` output as `pages/triggers-1.json` and so on. Keep the two kinds apart, so a glob never mixes them. Then:
 
 ```sh
 # 1. Plan. Nothing is archived; this is a dry run.
 node src/cli.ts plan \
-  --sessions pages/sessions-1.json pages/sessions-2.json \
-  --triggers pages/triggers-1.json \
+  --sessions pages/sessions-*.json \
+  --triggers pages/triggers-*.json \
   --self session_example_00 \
   --out plan.json
-# stderr: archive 12, keep 30, unclear 5 (jev 5); dry-run
 
 # 2. Read the reasons.
 node src/cli.ts report --plan plan.json
 
 # 3. Optional: ask Jev about the unclear ones (see "Unclear sessions" below).
-node src/cli.ts jev-request --plan plan.json --sessions pages/*.json --items items.jsonl
+node src/cli.ts jev-request --plan plan.json --sessions pages/sessions-*.json --items items.jsonl
 
 # 4. When you trust the plan, run it in archive mode and list the ids.
+#    Archive mode needs --self, so the sweep never archives its own session.
 echo '{"mode": "archive"}' > config.json
-node src/cli.ts plan --sessions pages/*.json --triggers pages/triggers-1.json \
-  --config config.json --out plan.json
+node src/cli.ts plan --sessions pages/sessions-*.json --triggers pages/triggers-*.json \
+  --self session_example_00 --config config.json --out plan.json
 node src/cli.ts archive-list --plan plan.json
 
 # 5. Check the rules against sessions you labelled yourself (see "Measuring the rules").
 node src/cli.ts eval --plan plan.json --labels labels.tsv
 ```
+
+A `--sessions`, `--triggers` or `--answers` file with nothing in it is an error, because it is almost always a failed fetch. A real empty page, `{"data": []}`, is fine.
 
 | Command | What it does |
 |---|---|
@@ -79,26 +83,50 @@ node src/cli.ts eval --plan plan.json --labels labels.tsv
 | `archive-list` | Prints the ids to archive, one per line. Prints nothing in a dry run and says so on stderr. |
 | `eval` | Compares the plan with your labels and prints a confusion matrix and the precision of `archive`. |
 
-An invented report, shortened:
+A real run, on the synthetic files in `test/fixtures` (`--now` pins the clock, so you get the same output):
+
+```sh
+node src/cli.ts plan \
+  --sessions test/fixtures/sessions-page.json test/fixtures/session-get.json test/fixtures/sessions.jsonl \
+  --triggers test/fixtures/triggers.json \
+  --self session_test_0003 --now 2026-11-10T00:00:00Z --out plan.json
+# stderr: archive 3, keep 2, unclear 1 (jev 1); dry-run
+node src/cli.ts report --plan plan.json
+```
 
 ```
-# Session sweep, dry-run, 2026-11-29T21:00:00Z
+# Session sweep report
 
-archive 2, keep 3, unclear 1
+Plan made 2026-11-10T00:00:00.000Z. Mode: dry-run (nothing is archived).
 
-## Would archive
+- archive: 3
+- keep: 2
+- unclear: 1 (next: jev 1)
 
-- session_example_01 "Fix the login form": finished. Completed 6 days ago, no open question.
-- session_example_02 "Rename the export helper": stale-owner-question. Waiting on an answer for 9 days.
+## Would archive (3)
 
-## Waits on you
+| Title | Id | Rule | Reason | Idle days |
+| --- | --- | --- | --- | --- |
+| Fix the date parser | `session_test_0001` | finished | Finished 7.6 days ago, nothing waits on anyone. | 7.6 |
+| Draft \| the release notes second line | `session_test_0002` | stale-owner-question | It has waited 6.5 days for an answer, more than the 3 days allowed. | 6.5 |
+| Snapshot camel | `session_test_0006` | finished | Finished 3.6 days ago, nothing waits on anyone. | 3.6 |
 
-- session_example_03 "Pick a database for the cache": fresh-owner-question. Asked 4 hours ago.
+## Waiting on the owner (0)
 
-## Unclear
+None.
 
-- session_example_04 "Update the retry policy": hold-cue. The summary mentions an unpushed branch. Next: jev.
+## Unclear (1)
+
+| Title | Id | Rule | Reason | Idle days | Next driver |
+| --- | --- | --- | --- | --- | --- |
+| Snapshot snake | `session_test_0007` | failed-turn | Its last turn failed, which may hide a problem nobody saw. | 2.6 | jev |
+
+## Archived ids
+
+None.
 ```
+
+The two sessions it kept are the one named by `--self` and one that a scheduled task targets.
 
 ## The rules
 
@@ -110,11 +138,11 @@ Sessions that are already archived are dropped first. Every other session gets e
 | 2 | `running` | keep | Its status is running, or its bucket is working. Work is in progress. |
 | 3 | `protected` | keep | It carries a tag in `protectTags` or its title matches `protectTitlePatterns`. Remote Control servers belong here. |
 | 4 | `scheduled-wake` | keep | An enabled scheduled task targets it, so it is meant to wake up again. |
-| 5 | `untrusted-device` | keep | Its id is in your untrusted list. Only you can look at it, from a trusted device. Flagged `owner-attention`. |
+| 5 | `untrusted-device` | keep | Its id is in your untrusted list (`--untrusted`, a text file with one id per line; blank lines and `#` comments are skipped). Only you can look at it, from a trusted device. Flagged `owner-attention`. |
 | 6 | `open-child` | keep | Another open session names it as its parent, and that child is not archived by this plan. |
-| 7 | `answered` | per answer | A driver (Jev, a model or a person) already gave a verdict. The owner outranks the model, which outranks Jev. |
+| 7 | `answered` | per answer | A driver (Jev, a model or a person) already gave a verdict. The owner outranks the model, which outranks Jev. Within one driver the last line read wins. |
 | 8 | `stale-owner-question` | archive | It asked you something and has waited longer than `staleQuestionDays`. Flagged `stale`. |
-| 8 | `fresh-owner-question` | keep | It asked you something recently. Flagged `owner-attention`. |
+| 8 | `fresh-owner-question` | keep | It asked you something recently, so it stays. The report lists it under what waits on you. |
 | 9 | `failed-turn` | unclear | The last turn failed. It may hide a red CI run nobody saw. |
 | 10 | `hold-cue` | unclear | Its summary mentions unpushed work, a red CI run or a deadline, per `holdCues`. |
 | 11 | `recently-finished` | keep | It completed less than `completedIdleHours` ago. You may still want to read it. |
@@ -159,7 +187,7 @@ Answers go back in as JSONL, one line per session, through `--answers`. A Jev `a
 {"id": "session_example_05", "by": "owner", "verdict": "archive"}
 ```
 
-The latest answer for an id wins, and the owner outranks a model, which outranks Jev. A protection rule still holds over any answer. If you leave Jev out of `drivers`, the ladder starts at the next step.
+Answers are ranked by who gave them: the owner first, then a model, then Jev. Within one driver the last line read wins, in file order, so an answers file passed later on the command line wins over an earlier one. Answers carry no timestamps. A protection rule still holds over any answer. If you leave Jev out of `drivers`, the ladder starts at the next step.
 
 ## An example nightly flow
 

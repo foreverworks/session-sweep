@@ -54,7 +54,9 @@ Protections, verdict `keep`:
 
 Driver answers (rule `answered`), for sessions no protection holds:
 
-7. The latest answer for the id, in driver order (owner over model over Jev): a `verdict`
+7. The answer for the id from the highest-ranked driver that has one (owner, then model,
+   then Jev). Within one driver the last answer read wins, in file order, and files are read
+   in command-line order, so an answers file passed later wins. Answers carry no timestamps. A `verdict`
    is taken as given; a Jev `p` at or above `jev.archiveAbove` archives, at or below
    `jev.keepBelow` keeps, anything between leaves the session to the classification below,
    and `nextDriver` moves past `jev`. `decidedBy` names the driver.
@@ -119,9 +121,21 @@ A row is read field by field: `id`, `title`, `session_status`
 `updated_at`, `parent_session_id`, `tags`, `environment_kind`, `origin`, `connection_status`,
 and the post-turn summary from `post_turn_summary` or `external_metadata.post_turn_summary`
 (`needs_action`, `recent_action`, `status_category`, `status_detail`), the last turn's end
-from `external_metadata.turn.ended_at` (epoch milliseconds) and the goal from
+from `external_metadata.turn.ended_at` and the goal from
 `external_metadata.goal` (`condition`, `met`). The same id seen twice keeps the record with
 the later `updatedAt`.
+
+Strictness, because a wrong guess can archive a session that should stay:
+
+- A row needs a status (`session_status` or `status`) or a bucket (`status_bucket` or
+  `bucket`). A row with neither is not a session row (a `list_triggers` page passed as
+  `--sessions`, say) and is an error naming the line.
+- A time field that is present but unreadable (`created_at`, `updated_at`, the turn's
+  `ended_at`) is an error naming the line and the field. There is no fallback to another
+  field. Only an `updated_at` that is absent entirely falls back to `created_at`.
+- A time given as a number below 1e11 is epoch seconds and is multiplied by 1000; a larger
+  number is epoch milliseconds. ISO strings are read as they are.
+- A turn that ended more than a minute before `created_at` is an error.
 
 `--triggers` takes `list_triggers` pages (`{"data": [...]}`) or arrays: `id`, `name`,
 `enabled`, `persistent_session_id` (the target), `next_run_at`.
@@ -130,7 +144,13 @@ the later `updatedAt`.
 (`{"results": [{"id", "answers": {"finished": {"noul": 0.97}}}]}`), read as `by: "jev"`
 with `p` from `noul`.
 
-`--untrusted` takes a text file, one session id per line.
+`--untrusted` takes a text file, one session id per line. Blank lines and lines starting
+with `#` are skipped. The file may be empty.
+
+`--sessions`, `--triggers` and `--answers` files must hold a JSON value: a file of zero bytes or
+only whitespace is an error naming the file (a failed fetch, usually). `{"data": []}` is a real
+empty page and is valid. The lists must be complete (every page of `list_sessions` and
+`list_triggers`): a missing child or trigger loses its protection.
 
 `--labels` (eval) takes TSV with the session id in column 1 and a verdict in any column,
 one of `ARCHIVE`, `ARCHIVE-STALE`, `KEEP` (case-insensitive); other columns are ignored.
@@ -147,11 +167,16 @@ session-sweep archive-list --plan <plan.json>
 session-sweep eval --plan <plan.json> --labels <file>
 ```
 
+- `plan` in archive mode (`"mode": "archive"` in the config) needs `--self <id>`, so the sweep
+  never archives its own session; without it the command is an error. A dry run may omit it.
+- A `--plan` file is checked before use (`mode`, a `decisions` array, a `toArchive` array and a
+  `nextDriver` object); a bad one is an error naming the file.
 - `plan` writes the plan JSON to `--out` (or stdout) and a one-line summary to stderr
   (`archive 12, keep 30, unclear 5 (jev 5); dry-run`).
 - `jev-request` writes one `{"id", "state"}` line per session whose `nextDriver` is `jev`
-  to `--items`, and prints the rest of the `ask_batch` arguments (`questions`,
-  `thresholds`) as JSON on stdout. The state holds only `title`, `bucket`, `idle_days`
+  to `--items`, and prints the rest of the `ask_batch` arguments (`questions` and
+  `"list": "all"`) as JSON on stdout. It sends no thresholds: `plan` applies the config's own
+  `jev.archiveAbove` and `jev.keepBelow` to the probabilities that come back. The state holds only `title`, `bucket`, `idle_days`
   (one decimal), `needs_action`, `recent_action`, `status_detail` and `goal`.
 - `report` prints Markdown: the counts, then the archived (or would-archive, in dry-run)
   sessions with rule and reason, then what waits on the owner (`fresh-owner-question`,
