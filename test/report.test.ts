@@ -55,5 +55,5 @@ test("json format is the plan pretty-printed", () => {
 });
 
 test("no em dash in the report", () => {
-  assert.ok(!renderReport(plan({ decisions, nextDriver }), "md").includes("—"));
+  assert.ok(!renderReport(plan({ decisions, nextDriver }), "md").includes(String.fromCharCode(0x2014)));
 });
