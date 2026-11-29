@@ -67,7 +67,7 @@ test("plan without --now stamps the current time", () => {
 });
 
 test("config and answers: archive mode, a Jev reply decides, archive-list prints ids", () => {
-  const { path, plan } = makePlan("archive.json", "--config", fx("config.json"),
+  const { path, plan } = makePlan("archive.json", "--config", fx("config.json"), "--self", "session_test_0003",
     "--answers", fx("jev-reply.json"), fx("answers.jsonl"));
   assert.equal(plan.mode, "archive");
   const d7 = plan.decisions.find((d) => d.id === "session_test_0007");
@@ -150,10 +150,74 @@ test("errors are one line on stderr, exit 1, nothing on stdout", () => {
 
 test("a malformed input file names the file and the line", () => {
   const bad = join(work, "bad.jsonl");
-  writeFileSync(bad, '{"id":"session_test_0900","updated_at":"2026-11-01T00:00:00Z"}\n{oops\n');
+  writeFileSync(bad, '{"id":"session_test_0900","status":"idle","updated_at":"2026-11-01T00:00:00Z"}\n{oops\n');
   assert.match(failure("plan", "--sessions", bad), /bad\.jsonl: line 2: invalid JSON/);
   const cfg = join(work, "bad-config.json");
   writeFileSync(cfg, '{"maxArchivePerRun":"many"}');
   assert.match(failure("plan", "--sessions", fx("session-get.json"), "--config", cfg),
     /bad-config\.json: config: "maxArchivePerRun"/);
+});
+
+test("an empty or whitespace-only sessions, triggers or answers file is an error naming the file", () => {
+  const zero = join(work, "zero.json");
+  const blank = join(work, "blank.json");
+  writeFileSync(zero, "");
+  writeFileSync(blank, " \n\t\n");
+  for (const f of [zero, blank]) {
+    assert.match(failure("plan", "--sessions", f), /empty file: a failed fetch\?/);
+    assert.match(failure("plan", "--sessions", fx("session-get.json"), "--triggers", f), new RegExp(f.replace(/\./g, "\\.")));
+    assert.match(failure("plan", "--sessions", fx("session-get.json"), "--answers", f), /empty file/);
+  }
+  const { path } = makePlan("for-jev-empty.json");
+  assert.match(failure("jev-request", "--plan", path, "--sessions", zero, "--items", join(work, "x.jsonl")), /empty file/);
+});
+
+test("a real empty page is valid, and --untrusted may be empty", () => {
+  const page = join(work, "empty-page.json");
+  const none = join(work, "untrusted-empty.txt");
+  const noAnswers = join(work, "no-answers.json");
+  writeFileSync(page, '{"data":[]}');
+  writeFileSync(noAnswers, "[]");
+  writeFileSync(none, "");
+  const r = run("plan", "--sessions", fx("session-get.json"), "--triggers", page, "--answers", noAnswers,
+    "--untrusted", none, "--now", NOW);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(run("plan", "--sessions", page, "--now", NOW).code, 0);
+});
+
+test("a list_triggers page passed as --sessions is an error", () => {
+  assert.match(failure("plan", "--sessions", fx("triggers.json")), /triggers\.json: line 1: not a session row/);
+});
+
+test("archive mode needs --self, dry-run does not", () => {
+  const cfg = fx("config.json");
+  assert.match(
+    failure("plan", "--sessions", fx("session-get.json"), "--config", cfg),
+    /archive mode needs --self <id> so the sweep never archives its own session/,
+  );
+  assert.equal(run("plan", "--sessions", fx("session-get.json"), "--config", cfg, "--self", "session_test_0003").code, 0);
+  assert.equal(run("plan", "--sessions", fx("session-get.json")).code, 0);
+});
+
+test("a plan file with a bad shape is an error naming the file", () => {
+  const good = makePlan("shape-good.json").plan;
+  const cases: readonly (readonly [string, unknown, RegExp])[] = [
+    ["mode", { ...good, mode: "nuke" }, /mode/],
+    ["decisions", { ...good, decisions: {} }, /decisions/],
+    ["to-archive", { ...good, toArchive: "session_test_0001" }, /toArchive/],
+    ["next-driver", { ...good, nextDriver: [] }, /nextDriver/],
+    ["no-next-driver", { mode: "dry-run", decisions: [], toArchive: [] }, /nextDriver/],
+    ["decision-id", { ...good, decisions: [{ title: "x" }] }, /decision/],
+    ["array", [], /not an object/],
+  ];
+  for (const [name, plan, why] of cases) {
+    const path = join(work, `shape-${name}.json`);
+    writeFileSync(path, JSON.stringify(plan));
+    for (const cmd of [["report"], ["archive-list"]]) {
+      const err = failure(...cmd, "--plan", path);
+      assert.ok(err.includes(`shape-${name}.json`), err);
+      assert.match(err, /not a plan/);
+      assert.match(err, why);
+    }
+  }
 });

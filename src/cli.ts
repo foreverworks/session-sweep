@@ -65,20 +65,44 @@ function inFile<T>(path: string, parse: (text: string) => T): T {
   }
 }
 
-const many = <T>(paths: readonly string[] | undefined, parse: (t: string) => T[]): T[] =>
-  (paths ?? []).flatMap((p) => inFile(p, parse));
+// A file with no JSON value at all (zero bytes, only whitespace) is almost always a
+// failed fetch. A real empty page such as {"data":[]} is not empty and stays valid.
+const manyNonEmpty = <T>(paths: readonly string[] | undefined, parse: (t: string) => T[]): T[] =>
+  (paths ?? []).flatMap((p) =>
+    inFile(p, (t) => {
+      if (t.trim() === "") throw new Error("empty file: a failed fetch?");
+      return parse(t);
+    }),
+  );
 
 function need(value: string | undefined, flag: string): string {
   if (value === undefined) throw new Error(`missing ${flag}`);
   return value;
 }
 
+const strList = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+// The shape a plan must have before any command uses it; the message says what is wrong.
+function planProblem(plan: unknown): string | null {
+  if (typeof plan !== "object" || plan === null || Array.isArray(plan)) return "not an object";
+  const p = plan as Record<string, unknown>;
+  if (p["mode"] !== "dry-run" && p["mode"] !== "archive") return 'mode is not "dry-run" or "archive"';
+  if (!Array.isArray(p["decisions"])) return "decisions is not an array";
+  const bad = p["decisions"].some(
+    (d) => typeof d !== "object" || d === null || typeof (d as { id?: unknown }).id !== "string",
+  );
+  if (bad) return "a decision has no id";
+  if (!strList(p["toArchive"])) return "toArchive is not an array of ids";
+  const nd = p["nextDriver"];
+  if (typeof nd !== "object" || nd === null || Array.isArray(nd)) return "nextDriver is not an object";
+  return null;
+}
+
 function readPlan(path: string | undefined): Plan {
   const p = need(path, "--plan");
   const plan = inFile(p, (t): unknown => JSON.parse(t));
-  if (typeof plan !== "object" || plan === null || !Array.isArray((plan as Plan).decisions)) {
-    throw new Error(`${p}: not a plan`);
-  }
+  const problem = planProblem(plan);
+  if (problem !== null) throw new Error(`${p}: not a plan (${problem})`);
   return plan as Plan;
 }
 
@@ -104,11 +128,14 @@ function runPlan(args: string[]): Out {
   const now = v.now ?? new Date().toISOString();
   if (Number.isNaN(Date.parse(now))) throw new Error(`--now is not a date: ${now}`);
   const config = v.config === undefined ? defaultConfig : inFile(v.config, parseConfig);
+  if (config.mode === "archive" && v.self === undefined) {
+    throw new Error("archive mode needs --self <id> so the sweep never archives its own session");
+  }
   const plan = decide(
     {
-      sessions: dedupeSessions(many(v.sessions, parseSessions)),
-      triggers: many(v.triggers, parseTriggers),
-      answers: many(v.answers, parseAnswers),
+      sessions: dedupeSessions(manyNonEmpty(v.sessions, parseSessions)),
+      triggers: manyNonEmpty(v.triggers, parseTriggers),
+      answers: manyNonEmpty(v.answers, parseAnswers),
       untrusted: v.untrusted === undefined ? [] : inFile(v.untrusted, parseUntrusted),
       selfId: v.self ?? null,
       now: new Date(now).toISOString(),
@@ -128,7 +155,7 @@ function runJevRequest(args: string[]): Out {
   const plan = readPlan(v.plan);
   const items = need(v.items, "--items");
   if (!v.sessions?.length) throw new Error("missing --sessions");
-  const req = jevRequest(plan, dedupeSessions(many(v.sessions, parseSessions)));
+  const req = jevRequest(plan, dedupeSessions(manyNonEmpty(v.sessions, parseSessions)));
   writeFileSync(items, req.items.map((i) => JSON.stringify(i) + "\n").join(""));
   return { stdout: JSON.stringify(req.args, null, 2) + "\n", stderr: "" };
 }
