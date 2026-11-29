@@ -1,0 +1,22 @@
+{
+  "name": "session-sweep",
+  "version": "0.1.0",
+  "description": "Sort open Claude Code sessions into archive, keep and unclear with deterministic rules, and say why.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "session-sweep": "./src/cli.ts"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
