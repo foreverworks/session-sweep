@@ -40,13 +40,13 @@ export function renderReport(plan: Plan, format: Format): string {
   const unclear = by("unclear");
   const dry = plan.mode === "dry-run";
   const archived = dry
-    ? by("archive").sort(oldestFirst)
+    ? by("archive").toSorted(oldestFirst)
     : plan.toArchive
         .map((id) => plan.decisions.find((d) => d.id === id))
         .filter((d): d is Decision => d !== undefined);
   const owner = plan.decisions
     .filter((d) => d.rule === "fresh-owner-question" || d.flags.includes("owner-attention"))
-    .sort(oldestFirst);
+    .toSorted(oldestFirst);
   const head = ["Title", "Id", "Rule", "Reason", "Idle days"];
   const driverCount = (name: string): number =>
     unclear.filter((d) => (plan.nextDriver[d.id] ?? "none") === name).length;
@@ -74,7 +74,7 @@ export function renderReport(plan: Plan, format: Format): string {
     "",
     ...table(
       [...head, "Next driver"],
-      unclear.sort(oldestFirst).map((d) => [
+      unclear.toSorted(oldestFirst).map((d) => [
         ...decisionRows([d])[0]!, plan.nextDriver[d.id] ?? "none",
       ]),
     ),

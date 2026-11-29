@@ -57,3 +57,10 @@ test("json format is the plan pretty-printed", () => {
 test("no em dash in the report", () => {
   assert.ok(!renderReport(plan({ decisions, nextDriver }), "md").includes(String.fromCharCode(0x2014)));
 });
+
+test("rendering leaves the plan as it was", () => {
+  const p = plan({ decisions, nextDriver });
+  const before = JSON.stringify(p);
+  renderReport(p, "md");
+  assert.equal(JSON.stringify(p), before);
+});

@@ -78,6 +78,13 @@ test("untrusted: one id per line, blanks ignored", () => {
   assert.deepEqual(parseUntrusted(" a \r\n\r\nb"), ["a", "b"]);
 });
 
+test("untrusted: lines starting with # are comments", () => {
+  assert.deepEqual(parseUntrusted("# from the phone\na\n  # indented comment\nb # not a comment\n"), [
+    "a", "b # not a comment",
+  ]);
+  assert.deepEqual(parseUntrusted("#only\n\n"), []);
+});
+
 test("labels: the verdict may sit in any column, the header is skipped", () => {
   assert.deepEqual(parseLabels(fixture("labels.tsv")), [
     { id: "session_test_0001", verdict: "archive" },
