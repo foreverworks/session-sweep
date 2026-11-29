@@ -2,6 +2,23 @@
   "name": "session-sweep",
   "version": "0.1.0",
   "description": "Sort open Claude Code sessions into archive, keep and unclear with deterministic rules, and say why.",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "sessions",
+    "archive",
+    "cleanup",
+    "cli",
+    "agents"
+  ],
+  "homepage": "https://github.com/foreverworks/session-sweep#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foreverworks/session-sweep.git"
+  },
+  "bugs": {
+    "url": "https://github.com/foreverworks/session-sweep/issues"
+  },
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -18,5 +35,11 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
-  }
+  },
+  "files": [
+    "src",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ]
 }
