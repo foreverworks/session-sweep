@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSessions } from "../src/io/sessions.ts";
-import { fixture } from "./helpers.ts";
+import { dedupeSessions, parseSessions } from "../src/io/sessions.ts";
+import { fixture, session } from "./helpers.ts";
 
 test("list_sessions page under ccr: maps enums, summary, turn end and goal", () => {
   const all = parseSessions(fixture("sessions-page.json"));
@@ -92,4 +92,11 @@ test("a row without an id, or an element that is not an object, names its line",
 test("empty input is no sessions", () => {
   assert.deepEqual(parseSessions(""), []);
   assert.deepEqual(parseSessions("\n  \n"), []);
+});
+
+test("dedupeSessions keeps the later updatedAt across separate files", () => {
+  const older = session({ id: "session_test_0001", updatedAt: "2026-11-01T00:00:00.000Z" });
+  const newer = session({ id: "session_test_0001", updatedAt: "2026-11-02T00:00:00.000Z" });
+  assert.deepEqual(dedupeSessions([newer, older]), [newer]);
+  assert.deepEqual(dedupeSessions([older, newer]), [newer]);
 });

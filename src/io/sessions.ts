@@ -77,24 +77,31 @@ export function toSession(row: Obj): Session {
   };
 }
 
-// Reads any mix of list_sessions pages, get_session results, arrays and
-// snapshot lines. The same id seen twice keeps the later updatedAt.
-export function parseSessions(text: string): Session[] {
+// The same id seen twice keeps the record with the later updatedAt (a tie keeps
+// the later one in input order). Used across files as well as within one.
+export function dedupeSessions(all: readonly Session[]): Session[] {
   const byId = new Map<string, Session>();
-  for (const { line, value } of parseLines(text)) {
-    for (const row of rowsOf(value)) {
-      if (!isObj(row)) throw new Error(`line ${line}: expected a session object`);
-      let s: Session;
-      try {
-        s = toSession(row);
-      } catch (e) {
-        throw new Error(`line ${line}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-      const prev = byId.get(s.id);
-      if (prev === undefined || Date.parse(s.updatedAt) >= Date.parse(prev.updatedAt)) {
-        byId.set(s.id, s);
-      }
+  for (const s of all) {
+    const prev = byId.get(s.id);
+    if (prev === undefined || Date.parse(s.updatedAt) >= Date.parse(prev.updatedAt)) {
+      byId.set(s.id, s);
     }
   }
   return [...byId.values()];
+}
+
+// Reads any mix of list_sessions pages, get_session results, arrays and snapshot lines.
+export function parseSessions(text: string): Session[] {
+  const all: Session[] = [];
+  for (const { line, value } of parseLines(text)) {
+    for (const row of rowsOf(value)) {
+      if (!isObj(row)) throw new Error(`line ${line}: expected a session object`);
+      try {
+        all.push(toSession(row));
+      } catch (e) {
+        throw new Error(`line ${line}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  }
+  return dedupeSessions(all);
 }

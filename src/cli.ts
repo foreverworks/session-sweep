@@ -6,7 +6,7 @@ import { evaluate, renderEvaluation } from "./eval.ts";
 import { parseAnswers } from "./io/answers.ts";
 import { defaultConfig, parseConfig } from "./io/config.ts";
 import { parseLabels } from "./io/labels.ts";
-import { parseSessions } from "./io/sessions.ts";
+import { dedupeSessions, parseSessions } from "./io/sessions.ts";
 import { parseTriggers } from "./io/triggers.ts";
 import { parseUntrusted } from "./io/untrusted.ts";
 import { jevRequest } from "./jev.ts";
@@ -28,6 +28,25 @@ type Out = { readonly stdout: string; readonly stderr: string };
 
 const strs = { type: "string", multiple: true } as const;
 const str1 = { type: "string" } as const;
+
+// `--sessions a b c` takes every file up to the next flag: rewrite it as
+// `--sessions a --sessions b --sessions c`, which parseArgs reads as a list.
+const MULTI = new Set(["--sessions", "--triggers", "--answers"]);
+function expandMulti(args: readonly string[]): string[] {
+  const out: string[] = [];
+  let open: string | null = null;
+  for (const a of args) {
+    if (a.startsWith("--")) {
+      open = MULTI.has(a) ? a : null;
+      out.push(a);
+    } else if (open !== null && out[out.length - 1] !== open) {
+      out.push(open, a);
+    } else {
+      out.push(a);
+    }
+  }
+  return out;
+}
 
 function readText(path: string): string {
   try {
@@ -87,7 +106,7 @@ function runPlan(args: string[]): Out {
   const config = v.config === undefined ? defaultConfig : inFile(v.config, parseConfig);
   const plan = decide(
     {
-      sessions: many(v.sessions, parseSessions),
+      sessions: dedupeSessions(many(v.sessions, parseSessions)),
       triggers: many(v.triggers, parseTriggers),
       answers: many(v.answers, parseAnswers),
       untrusted: v.untrusted === undefined ? [] : inFile(v.untrusted, parseUntrusted),
@@ -109,7 +128,7 @@ function runJevRequest(args: string[]): Out {
   const plan = readPlan(v.plan);
   const items = need(v.items, "--items");
   if (!v.sessions?.length) throw new Error("missing --sessions");
-  const req = jevRequest(plan, many(v.sessions, parseSessions));
+  const req = jevRequest(plan, dedupeSessions(many(v.sessions, parseSessions)));
   writeFileSync(items, req.items.map((i) => JSON.stringify(i) + "\n").join(""));
   return { stdout: JSON.stringify(req.args, null, 2) + "\n", stderr: "" };
 }
@@ -153,7 +172,7 @@ function main(argv: string[]): number {
   const run = COMMANDS[cmd];
   try {
     if (run === undefined) throw new Error(`unknown command ${cmd} (see --help)`);
-    const out = run(rest);
+    const out = run(expandMulti(rest));
     process.stdout.write(out.stdout);
     process.stderr.write(out.stderr);
     return 0;

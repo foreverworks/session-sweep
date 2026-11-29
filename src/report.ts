@@ -49,8 +49,8 @@ export function renderReport(plan: Plan, format: Format): string {
     .sort(oldestFirst);
   const head = ["Title", "Id", "Rule", "Reason", "Idle days"];
   const driverCount = (name: string): number =>
-    unclear.filter((d) => plan.nextDriver[d.id] === name).length;
-  const next = ["jev", "model", "owner"]
+    unclear.filter((d) => (plan.nextDriver[d.id] ?? "none") === name).length;
+  const next = ["jev", "model", "owner", "none"]
     .map((n) => [n, driverCount(n)] as const)
     .filter(([, n]) => n > 0)
     .map(([n, c]) => `${n} ${c}`);
