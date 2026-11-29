@@ -1,0 +1,67 @@
+{
+  "ccr": {
+    "data": [
+      {
+        "id": "session_test_0001",
+        "title": "Fix the date parser",
+        "session_status": "SESSION_STATUS_IDLE",
+        "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED",
+        "created_at": "2026-11-01T08:00:00Z",
+        "updated_at": "2026-11-02T09:30:00Z",
+        "parent_session_id": null,
+        "tags": [],
+        "environment_kind": "anthropic_cloud",
+        "origin": "web",
+        "connection_status": "disconnected",
+        "post_turn_summary": {
+          "needs_action": "",
+          "recent_action": "Merged the parser fix and closed the issue.",
+          "status_category": "done",
+          "status_detail": "Delivered"
+        },
+        "external_metadata": {
+          "turn": { "ended_at": 1793610000000 },
+          "goal": { "condition": "All parser tests pass", "met": true }
+        }
+      },
+      {
+        "id": "session_test_0002",
+        "title": "Draft | the release notes\nsecond line",
+        "session_status": "SESSION_STATUS_IDLE",
+        "status_bucket": "SESSION_STATUS_BUCKET_BLOCKED",
+        "created_at": "2026-11-03T08:00:00Z",
+        "updated_at": "2026-11-03T12:00:00Z",
+        "parent_session_id": "session_test_0001",
+        "tags": ["docs"],
+        "environment_kind": "byoc",
+        "origin": "cli",
+        "connection_status": "connected",
+        "external_metadata": {
+          "post_turn_summary": {
+            "needs_action": "Which version number should the notes use?",
+            "recent_action": "Drafted the notes.",
+            "status_category": "blocked",
+            "status_detail": null
+          }
+        }
+      },
+      {
+        "id": "session_test_0003",
+        "title": "Remote Control server",
+        "session_status": "SESSION_STATUS_RUNNING",
+        "status_bucket": "SESSION_STATUS_BUCKET_WORKING",
+        "created_at": "2026-11-04T08:00:00Z",
+        "updated_at": "2026-11-20T10:00:00Z",
+        "tags": ["remote-control-cli"]
+      },
+      {
+        "id": "session_test_0004",
+        "title": "Old experiment",
+        "session_status": "SESSION_STATUS_ARCHIVED",
+        "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED",
+        "created_at": "2026-10-01T08:00:00Z",
+        "updated_at": "2026-10-02T08:00:00Z"
+      }
+    ]
+  }
+}

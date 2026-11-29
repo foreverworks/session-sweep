@@ -1,0 +1,16 @@
+{
+  "ccr": {
+    "id": "session_test_0005",
+    "title": "Review the config loader",
+    "session_status": "SESSION_STATUS_IDLE",
+    "status_bucket": "SESSION_STATUS_BUCKET_REVIEW_READY",
+    "created_at": "2026-11-05T08:00:00Z",
+    "updated_at": "2026-11-05T11:00:00Z",
+    "post_turn_summary": {
+      "needs_action": "",
+      "recent_action": "Left three review comments; changes are not yet pushed.",
+      "status_category": "review_ready",
+      "status_detail": "Waiting for a look"
+    }
+  }
+}

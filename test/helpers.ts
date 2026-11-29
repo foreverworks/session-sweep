@@ -1,4 +1,5 @@
-import type { Answer, Config, Inputs, Session, Trigger } from "../src/types.ts";
+import { readFileSync } from "node:fs";
+import type { Answer, Config, Decision, Inputs, Plan, Session, Trigger } from "../src/types.ts";
 
 export const NOW = "2026-01-15T12:00:00Z";
 
@@ -93,3 +94,33 @@ export function inputs(
 export function answer(overrides: Partial<Answer> & Pick<Answer, "id" | "by">): Answer {
   return overrides;
 }
+
+export function decision(overrides: Partial<Decision> = {}): Decision {
+  return {
+    id: "session_test_0001",
+    title: "A session",
+    verdict: "keep",
+    rule: "recently-finished",
+    reason: "Finished recently.",
+    decidedBy: "rules",
+    flags: [],
+    idleHours: 24,
+    ...overrides,
+  };
+}
+
+export function plan(overrides: Partial<Plan> = {}): Plan {
+  return {
+    mode: "dry-run",
+    now: NOW,
+    decisions: [],
+    toArchive: [],
+    nextDriver: {},
+    ...overrides,
+  };
+}
+
+export const fixturePath = (name: string): string =>
+  new URL(`./fixtures/${name}`, import.meta.url).pathname;
+
+export const fixture = (name: string): string => readFileSync(fixturePath(name), "utf8");

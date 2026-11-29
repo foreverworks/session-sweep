@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "id": "trig_test_01",
+      "name": "Check the build tomorrow",
+      "enabled": true,
+      "persistent_session_id": "session_test_0005",
+      "next_run_at": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "trig_test_02",
+      "name": "Weekly digest",
+      "enabled": false,
+      "persistent_session_id": null,
+      "next_run_at": null
+    }
+  ]
+}
