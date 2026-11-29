@@ -15,14 +15,27 @@ function enumOf<T extends string>(
   return known.find((k) => k === s) ?? fallback;
 }
 
-// ISO strings pass through normalised; epoch milliseconds become ISO.
-function toIso(v: unknown): string | null {
+// Epoch numbers below this are seconds, not milliseconds (1e11 ms is early 1973,
+// 1e11 s is year 5138), so a number under it is multiplied by 1000.
+const EPOCH_SECONDS_BELOW = 1e11;
+
+// A time field. Absent (missing or null) is null. Present but unreadable throws,
+// naming the field, so a bad value never silently becomes another time.
+// ISO strings pass through normalised; epoch numbers (seconds or milliseconds) become ISO.
+function toIso(v: unknown, field: string): string | null {
+  if (v === undefined || v === null) return null;
   const d =
-    typeof v === "number" ? new Date(v)
-    : typeof v === "string" && v !== "" ? new Date(v)
-    : null;
-  return d !== null && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
+    typeof v === "number" && Number.isFinite(v)
+      ? new Date(v < EPOCH_SECONDS_BELOW ? v * 1000 : v)
+      : typeof v === "string" && v.trim() !== "" ? new Date(v)
+      : null;
+  if (d === null || Number.isNaN(d.getTime())) {
+    throw new Error(`${field} is not a time: ${JSON.stringify(v)}`);
+  }
+  return d.toISOString();
 }
+
+const MINUTE_MS = 60_000;
 
 function obj(v: unknown): Obj {
   return isObj(v) ? v : {};
@@ -44,12 +57,26 @@ export function toSession(row: Obj): Session {
   );
   const id = str(row["id"]);
   if (id === null || id === "") throw new Error("a session row has no id");
-  const created = toIso(pick(row, "created_at", "createdAt"));
-  const updated = toIso(pick(row, "updated_at", "updatedAt")) ?? created;
+  const hasState =
+    pick(row, "session_status", "status") !== undefined ||
+    pick(row, "status_bucket", "bucket") !== undefined;
+  if (!hasState) {
+    throw new Error(`not a session row: ${id} has no session_status or status_bucket`);
+  }
+  const created = toIso(pick(row, "created_at", "createdAt"), "created_at");
+  // A missing updated_at falls back to created_at; an unreadable one throws.
+  const updated = toIso(pick(row, "updated_at", "updatedAt"), "updated_at") ?? created;
   if (updated === null) throw new Error(`session ${id} has no updated_at`);
   const turnEnded = toIso(
     pick(row, "turnEndedAt", "turn_ended_at") ?? obj(meta["turn"])["ended_at"],
+    "turn ended_at",
   );
+  const createdAt = created ?? updated;
+  if (turnEnded !== null && Date.parse(turnEnded) < Date.parse(createdAt) - MINUTE_MS) {
+    throw new Error(
+      `session ${id}: turn ended_at ${turnEnded} is earlier than created_at ${createdAt}`,
+    );
+  }
   const text = (snake: string, camel: string): string | null =>
     str(pick(summary, snake) ?? pick(row, camel, snake));
   return {
@@ -61,7 +88,7 @@ export function toSession(row: Obj): Session {
     bucket: enumOf(
       pick(row, "status_bucket", "bucket"), "SESSION_STATUS_BUCKET_", BUCKETS, "unknown",
     ),
-    createdAt: created ?? updated,
+    createdAt,
     updatedAt: updated,
     turnEndedAt: turnEnded,
     parentId: str(pick(row, "parent_session_id", "parentId", "parent_id")),
